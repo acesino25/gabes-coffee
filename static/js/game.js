@@ -1,15 +1,32 @@
 /* ─── Café Rush — Game Engine ──────────────────────────────────────────── */
 
 const API = {
+  sessionToken: null,
+
+  async startGame(name) {
+    try {
+      const r = await fetch('/api/game/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_name: name })
+      });
+      const data = await r.json();
+      this.sessionToken = data.token || null;
+    } catch (_) {
+      this.sessionToken = null;
+    }
+  },
+
   async saveScore(name, score) {
     try {
       await fetch('/api/scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player_name: name, score })
+        body: JSON.stringify({ player_name: name, score, token: this.sessionToken })
       });
     } catch (_) {}
   },
+
   async getScores() {
     try {
       const r = await fetch('/api/scores');
@@ -334,11 +351,12 @@ class Game {
     this.spawnY   = this.counterY - 10;
   }
 
-  start(name) {
+  async start(name) {
     this.playerName = name;
     this.cups = []; this.particles = []; this.floats = [];
     this.score = 0; this.lives = 3;
     this.shakeAmt = 0; this.spawnTimer = 0; this.prevLevel = 0;
+    await API.startGame(name);
     this.running = true;
     this.lastTime = performance.now();
     this.updateHUD();
