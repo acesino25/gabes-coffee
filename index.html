@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Esperando el café con Gabe☕</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ░░ MENU SCREEN ░░ -->
+  <div id="screen-menu" class="screen">
+    <div class="cafe-bg"></div>
+    <div class="menu-card">
+      <img src="/personaje.png" class="character-hero" alt="Barista">
+      <h1 class="menu-title">Esperando el café con Gabe☕</h1>
+      <p class="menu-subtitle">El Arte de Servir Café</p>
+      <input
+        id="player-name"
+        class="name-input"
+        type="text"
+        maxlength="30"
+        placeholder="Tu nombre, barista..."
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <button id="btn-play" class="btn-primary">¡ JUGAR !</button>
+      <button id="btn-leaderboard" class="btn-secondary">🏆 Ver Ranking</button>
+    </div>
+  </div>
+
+  <!-- ░░ GAME SCREEN ░░ -->
+  <div id="screen-game" class="screen">
+    <div id="hud">
+      <div id="hud-player"></div>
+      <div id="hud-score">☕ <span id="score-display">0</span></div>
+      <div id="hud-lives"></div>
+    </div>
+    <canvas id="game-canvas"></canvas>
+    <img src="/personaje.png" id="game-character" alt="">
+  </div>
+
+  <!-- ░░ GAME OVER SCREEN ░░ -->
+  <div id="screen-gameover" class="screen">
+    <div class="gameover-card">
+      <h2>¡Se acabó el café!</h2>
+      <div class="final-score">
+        <span class="final-score-value" id="final-score-value">0</span>
+        <span class="score-label">tacitas servidas</span>
+      </div>
+      <p id="rank-msg"></p>
+      <div class="btn-group">
+        <button id="btn-retry" class="btn-primary">¡ Otra vez !</button>
+        <button id="btn-menu"  class="btn-secondary">← Menú</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ░░ LEADERBOARD SCREEN ░░ -->
+  <div id="screen-leaderboard" class="screen">
+    <div class="leaderboard-card">
+      <h2>🏆 Top Baristas</h2>
+      <div id="leaderboard-list"></div>
+      <button id="btn-back" class="btn-secondary">← Volver</button>
+    </div>
+  </div>
+
+</div>
+<script src="/static/js/game.js"></script>
+</body>
+</html>
