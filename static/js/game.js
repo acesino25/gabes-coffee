@@ -57,7 +57,8 @@ const SFX = {
   serve()     { playTone(660, 'sine', 0.18); setTimeout(() => playTone(880, 'sine', 0.22), 80); },
   spill()     { playTone(160, 'sawtooth', 0.3, 0.12); },
   gameOver()  { [440,330,220].forEach((f,i) => setTimeout(() => playTone(f,'sine',0.4), i*150)); },
-  levelUp()   { [520,660,880].forEach((f,i) => setTimeout(() => playTone(f,'sine',0.25), i*100)); }
+  levelUp()   { [520,660,880].forEach((f,i) => setTimeout(() => playTone(f,'sine',0.25), i*100)); },
+  lifeUp()    { [330,440,550,880].forEach((f,i) => setTimeout(() => playTone(f,'sine',0.35), i*70)); }
 };
 
 /* ─── Difficulty ─────────────────────────────────────────────────────────── */
@@ -135,6 +136,7 @@ class Cup {
     this.pourActive = false;
     this.pourElapsed = 0;
     this.pourDuration = 700;
+    this.type = 'regular';
   }
 
   get tiltPct() { return Math.abs(this.angle) / this.maxAngle; }
@@ -323,6 +325,307 @@ class Cup {
   }
 }
 
+/* ─── Challenge Cup (bajita, gordita, azul) ──────────────────────────────── */
+class ChallengeCup extends Cup {
+  constructor(x, y, tiltTime, variant) {
+    super(x, y, tiltTime * (variant === 'fast' ? 0.38 : 1.9));
+    this.variant = variant; // 'fast' | 'slow'
+    this.type = 'challenge';
+    this.points = variant === 'fast' ? 3 : 2;
+  }
+
+  get hitW() { return 82; }
+  get hitH() { return 52; }
+
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.translate(this.x, this.y);
+    ctx.scale(this.pulseScale, this.pulseScale);
+
+    const angle = (this.state === 'pouring') ? 0 : this.angle;
+    ctx.rotate(angle);
+
+    const tw = 64, bw = 46, ch = 34;
+
+    /* Saucer — azul */
+    ctx.save();
+    ctx.rotate(-angle * 0.2);
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 46, 9, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#C8E8FF';
+    ctx.fill();
+    ctx.strokeStyle = '#5AABE0';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 28, 5, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = '#90C8F0';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    const cupPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-tw / 2, -ch);
+      ctx.bezierCurveTo(-tw / 2, -ch + 8, -bw / 2, -7, -bw / 2, 0);
+      ctx.lineTo(bw / 2, 0);
+      ctx.bezierCurveTo(bw / 2, -7, tw / 2, -ch + 8, tw / 2, -ch);
+      ctx.closePath();
+    };
+
+    /* Fill clipped */
+    ctx.save();
+    cupPath();
+    ctx.clip();
+    ctx.fillStyle = '#EAF5FF';
+    ctx.fill();
+    if (this.coffeeLevel > 0) {
+      const fillY = -ch * this.coffeeLevel;
+      ctx.fillStyle = '#3D1F0A';
+      ctx.fillRect(-tw / 2, fillY, tw, ch * this.coffeeLevel + 2);
+      ctx.beginPath();
+      ctx.ellipse(0, fillY, tw / 2 - 2, 4, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#8B5A2B';
+      ctx.fill();
+    }
+    ctx.restore();
+
+    /* Outline */
+    cupPath();
+    const isWarning = this.tiltPct > 0.55;
+    ctx.strokeStyle = this.hovered ? '#1E88E5' : (isWarning ? 'rgba(200,60,40,0.7)' : '#4A9FD4');
+    ctx.lineWidth = this.hovered ? 2.8 : 2;
+    ctx.stroke();
+
+    /* Rim */
+    ctx.beginPath();
+    ctx.ellipse(0, -ch, tw / 2, 6, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#EAF5FF';
+    ctx.fill();
+    ctx.strokeStyle = '#4A9FD4';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    /* Handle */
+    ctx.beginPath();
+    ctx.arc(tw / 2 + 9, -ch / 2 - 2, 10, -Math.PI * 0.38, Math.PI * 0.38);
+    ctx.strokeStyle = '#EAF5FF';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = '#4A9FD4';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    /* Badge de velocidad (no rota con la taza) */
+    ctx.save();
+    ctx.rotate(-angle);
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(this.variant === 'fast' ? '⚡' : '🐢', 0, -ch / 2);
+    ctx.restore();
+
+    /* Arco de advertencia */
+    if (this.state === 'tilting' && this.tiltPct > 0.2) {
+      const p = (this.tiltPct - 0.2) / 0.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 48, Math.PI + 0.1, Math.PI * 2 - 0.1);
+      ctx.strokeStyle = isWarning ? `rgba(200,60,40,${0.3 + p * 0.6})` : `rgba(74,159,212,${p * 0.7})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    /* Steam al servir */
+    if (this.coffeeLevel > 0.3 && this.state === 'served') {
+      const t = Date.now() * 0.002;
+      for (let i = 0; i < 3; i++) {
+        const sx = (i - 1) * 12;
+        const waveX = Math.sin(t + i * 1.3) * 4;
+        ctx.beginPath();
+        ctx.moveTo(sx, -ch - 4);
+        ctx.quadraticCurveTo(sx + waveX, -ch - 12, sx - waveX, -ch - 20);
+        ctx.strokeStyle = `rgba(200,190,180,${0.5 - i * 0.1})`;
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+
+    /* Chorro de café */
+    if (this.pourActive) {
+      const streamH = this.y - 28;
+      const progress = Math.min(1, this.pourElapsed / this.pourDuration);
+      ctx.save();
+      ctx.globalAlpha = this.alpha * 0.9;
+      const grad = ctx.createLinearGradient(this.x, 40, this.x, streamH);
+      grad.addColorStop(0, '#2C1A08');
+      grad.addColorStop(1, '#5C3317');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 5 - progress * 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(this.x, 40);
+      ctx.lineTo(this.x, streamH - 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+/* ─── Life Cup (❤️ coleccionable, cada 50 tazas) ────────────────────────── */
+class LifeCup {
+  constructor(x, y) {
+    this.x = x; this.y = y;
+    this.tiltTime = 5000;
+    this.elapsed = 0;
+    this.angle = 0;
+    this.tiltDir = Math.random() > 0.5 ? 1 : -1;
+    this.maxAngle = Math.PI / 5;
+    this.state = 'tilting';
+    this.alpha = 1;
+    this.pulseScale = 1;
+    this.hovered = false;
+    this.type = 'life';
+    this.glowT = 0;
+    this.coffeeLevel = 0;
+    this.pourActive = false;
+  }
+
+  get hitW() { return 64; }
+  get hitH() { return 80; }
+  get isDead() { return this.alpha <= 0; }
+  get tiltPct() { return Math.abs(this.angle) / this.maxAngle; }
+
+  containsPoint(px, py) {
+    return Math.abs(px - this.x) < this.hitW / 2 &&
+           Math.abs(py - this.y) < this.hitH / 2;
+  }
+
+  serve() {
+    if (this.state !== 'tilting') return;
+    this.state = 'collected';
+  }
+
+  update(dt) {
+    this.glowT += dt * 0.003;
+    this.pulseScale = 1 + Math.sin(this.glowT * 2.5) * 0.07;
+
+    if (this.state === 'tilting') {
+      this.elapsed += dt;
+      const pct = Math.min(1, this.elapsed / this.tiltTime);
+      this.angle = pct * this.maxAngle * this.tiltDir;
+      if (pct >= 1) this.state = 'spilled';
+    }
+
+    if (this.state === 'collected' || this.state === 'spilled') {
+      this.alpha -= 0.028;
+    }
+  }
+
+  draw(ctx) {
+    if (this.alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = this.alpha;
+    ctx.translate(this.x, this.y);
+    ctx.scale(this.pulseScale, this.pulseScale);
+    ctx.rotate(this.angle);
+
+    const tw = 46, bw = 32, ch = 58;
+    const glow = Math.sin(this.glowT * 2) * 0.5 + 0.5;
+
+    ctx.shadowColor = `rgba(255, 200, 0, ${0.5 + glow * 0.4})`;
+    ctx.shadowBlur = 18 + glow * 12;
+
+    /* Saucer — dorado */
+    ctx.save();
+    ctx.rotate(-this.angle * 0.2);
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 36, 9, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#F5E040';
+    ctx.fill();
+    ctx.strokeStyle = '#C8980A';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    const cupPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-tw / 2, -ch);
+      ctx.bezierCurveTo(-tw / 2, -ch + 10, -bw / 2, -10, -bw / 2, 0);
+      ctx.lineTo(bw / 2, 0);
+      ctx.bezierCurveTo(bw / 2, -10, tw / 2, -ch + 10, tw / 2, -ch);
+      ctx.closePath();
+    };
+
+    /* Fill clipped — dorado */
+    ctx.save();
+    cupPath();
+    ctx.clip();
+    const bodyGrad = ctx.createLinearGradient(-tw / 2, -ch, tw / 2, 0);
+    bodyGrad.addColorStop(0, '#FFFAE0');
+    bodyGrad.addColorStop(0.5, '#FFE840');
+    bodyGrad.addColorStop(1, '#F5C800');
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+    ctx.restore();
+
+    /* Outline */
+    cupPath();
+    ctx.strokeStyle = this.hovered ? '#FFD700' : '#C89800';
+    ctx.lineWidth = this.hovered ? 3 : 2;
+    ctx.stroke();
+
+    /* Rim */
+    ctx.beginPath();
+    ctx.ellipse(0, -ch, tw / 2, 7, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFAE0';
+    ctx.fill();
+    ctx.strokeStyle = '#C89800';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    /* Handle */
+    ctx.beginPath();
+    ctx.arc(tw / 2 + 9, -ch / 2 - 4, 13, -Math.PI * 0.38, Math.PI * 0.38);
+    ctx.strokeStyle = '#FFFAE0';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.strokeStyle = '#C89800';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    /* Corazón en el centro (no rota) */
+    ctx.shadowBlur = 0;
+    ctx.save();
+    ctx.rotate(-this.angle);
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('❤️', 0, -ch / 2 - 2);
+    ctx.restore();
+
+    /* Arco de advertencia dorado */
+    if (this.state === 'tilting' && this.tiltPct > 0.25) {
+      const p = (this.tiltPct - 0.25) / 0.75;
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, Math.PI + 0.1, Math.PI * 2 - 0.1);
+      ctx.strokeStyle = `rgba(255,200,0,${p * 0.85})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
 /* ─── Game Class ─────────────────────────────────────────────────────────── */
 class Game {
   constructor(canvas) {
@@ -339,6 +642,9 @@ class Game {
     this.spawnTimer = 0;
     this.shakeAmt = 0;
     this.prevLevel = 0;
+    this.cupsServed = 0;
+    this.nextLifeMilestone = 50;
+    this.lifeCupPending = false;
     this.resize();
   }
 
@@ -356,6 +662,7 @@ class Game {
     this.cups = []; this.particles = []; this.floats = [];
     this.score = 0; this.lives = 3;
     this.shakeAmt = 0; this.spawnTimer = 0; this.prevLevel = 0;
+    this.cupsServed = 0; this.nextLifeMilestone = 50; this.lifeCupPending = false;
     await API.startGame(name);
     this.running = true;
     this.lastTime = performance.now();
@@ -391,7 +698,8 @@ class Game {
       const wasTilting = cup.state === 'tilting';
       cup.update(dt);
       if (wasTilting && cup.state === 'spilled') {
-        this.onSpill(cup);
+        if (cup.type === 'life') this.onLifeCupMissed(cup);
+        else this.onSpill(cup);
       }
     }
     this.cups = this.cups.filter(c => !c.isDead);
@@ -408,11 +716,17 @@ class Game {
     /* Level up check */
     const lvl = Math.floor(this.score / 10);
     if (lvl > this.prevLevel) { this.prevLevel = lvl; SFX.levelUp(); }
+
+    /* Life cup milestone — cada 50 tazas servidas */
+    if (!this.lifeCupPending && this.cupsServed >= this.nextLifeMilestone) {
+      this.lifeCupPending = true;
+      this.spawnLifeCup();
+    }
   }
 
   spawnCup(tiltTime) {
     const margin = 100;
-    const charX = this.W - 150; // avoid character area
+    const charX = this.W - 150;
     let tries = 0, x;
     do {
       x = margin + Math.random() * (charX - margin * 2);
@@ -420,28 +734,66 @@ class Game {
     } while (tries < 20 && this.cups.some(c =>
       Math.abs(c.x - x) < 90 && (c.state === 'tilting' || c.state === 'pouring')
     ));
-    this.cups.push(new Cup(x, this.spawnY, tiltTime));
+    if (Math.random() < 0.28) {
+      const variant = Math.random() < 0.5 ? 'fast' : 'slow';
+      this.cups.push(new ChallengeCup(x, this.spawnY, tiltTime, variant));
+    } else {
+      this.cups.push(new Cup(x, this.spawnY, tiltTime));
+    }
+  }
+
+  spawnLifeCup() {
+    const margin = 100;
+    const charX = this.W - 150;
+    let tries = 0, x;
+    do {
+      x = margin + Math.random() * (charX - margin * 2);
+      tries++;
+    } while (tries < 20 && this.cups.some(c =>
+      Math.abs(c.x - x) < 100 && (c.state === 'tilting' || c.state === 'pouring')
+    ));
+    this.cups.push(new LifeCup(x, this.spawnY));
+    this.floats.push(new ScoreFloat(this.W / 2, this.spawnY - 80, '❤️ ¡Vida disponible!', '#FFD700'));
   }
 
   handleClick(cx, cy) {
     let hit = false;
     for (const cup of this.cups) {
-      if (cup.state === 'tilting' && cup.containsPoint(cx, cy)) {
+      if (cup.state !== 'tilting' || !cup.containsPoint(cx, cy)) continue;
+
+      if (cup.type === 'life') {
         cup.serve();
-        this.score++;
+        this.lives = Math.min(this.lives + 1, 9);
+        this.updateHUD();
+        SFX.lifeUp();
+        this.floats.push(new ScoreFloat(cup.x, cup.y - 70, '❤️ +1 Vida', '#FFD700'));
+        this.lifeCupPending = false;
+        this.nextLifeMilestone = this.cupsServed + 50;
+        for (let i = 0; i < 14; i++) {
+          this.particles.push(new Particle(cup.x, cup.y - 60, {
+            color: `hsl(${45 + Math.random() * 20},90%,${55 + Math.random() * 25}%)`,
+            spread: 6, lift: 3.5, decay: 0.022, radius: 4 + Math.random() * 6, gravity: 0.05
+          }));
+        }
+      } else {
+        cup.serve();
+        const pts = cup.points || 1;
+        this.score += pts;
+        this.cupsServed++;
         this.updateHUD();
         SFX.serve();
-        this.floats.push(new ScoreFloat(cup.x, cup.y - 70, '+1'));
-        /* Steam burst on serve */
+        const color = cup.type === 'challenge' ? '#4A9FD4' : '#D4853C';
+        this.floats.push(new ScoreFloat(cup.x, cup.y - 70, `+${pts}`, color));
         for (let i = 0; i < 8; i++) {
           this.particles.push(new Particle(cup.x, cup.y - 60, {
-            color: `hsl(30,${20 + Math.random()*30}%,${70 + Math.random()*20}%)`,
+            color: `hsl(30,${20 + Math.random() * 30}%,${70 + Math.random() * 20}%)`,
             spread: 3, lift: 2.5, decay: 0.03, radius: 3 + Math.random() * 4, gravity: 0.05
           }));
         }
-        hit = true;
-        break;
       }
+
+      hit = true;
+      break;
     }
     return hit;
   }
@@ -464,6 +816,12 @@ class Game {
     }
   }
 
+  onLifeCupMissed(cup) {
+    this.lifeCupPending = false;
+    this.nextLifeMilestone = this.cupsServed + 50;
+    this.floats.push(new ScoreFloat(cup.x, cup.y - 50, '¡Se fue la vida!', '#C89800'));
+  }
+
   async endGame() {
     this.running = false;
     SFX.gameOver();
@@ -480,10 +838,17 @@ class Game {
     scoreEl.classList.add('score-pop');
     const livesEl = document.getElementById('hud-lives');
     livesEl.innerHTML = '';
-    for (let i = 0; i < 3; i++) {
+    const displaySlots = Math.max(3, Math.min(this.lives, 5));
+    for (let i = 0; i < displaySlots; i++) {
       const span = document.createElement('span');
       span.textContent = i < this.lives ? '☕' : '💧';
       livesEl.appendChild(span);
+    }
+    if (this.lives > 5) {
+      const extra = document.createElement('span');
+      extra.textContent = `+${this.lives - 5}`;
+      extra.style.cssText = 'font-size:0.75em;font-weight:800;color:#FFD700;align-self:center;margin-left:2px';
+      livesEl.appendChild(extra);
     }
   }
 
