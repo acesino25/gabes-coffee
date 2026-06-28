@@ -34,11 +34,23 @@ def init_db():
     conn.execute('''
         CREATE TABLE IF NOT EXISTS scores (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            player_name TEXT NOT NULL,
+            player_name TEXT NOT NULL UNIQUE,
             score INTEGER NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
     ''')
+    # Migration: deduplicate legacy rows keeping the best score per player
+    conn.execute('''
+        DELETE FROM scores WHERE id NOT IN (
+            SELECT id FROM (
+                SELECT id,
+                       ROW_NUMBER() OVER (PARTITION BY player_name ORDER BY score DESC, id ASC) AS rn
+                FROM scores
+            ) WHERE rn = 1
+        )
+    ''')
+    # Ensure unique index exists for tables created before this constraint was added
+    conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_scores_player ON scores(player_name)')
     conn.commit()
     conn.close()
 
@@ -112,7 +124,9 @@ def save_score():
         return jsonify({'error': 'Datos invalidos'}), 400
 
     token = str(data['token'])
-    session = _sessions.get(token)
+    # Atomically pop the token so concurrent requests with the same token
+    # cannot both pass validation (TOCTOU prevention).
+    session = _sessions.pop(token, None)
     if not session:
         return jsonify({'error': 'Sesion invalida'}), 403
 
@@ -141,11 +155,14 @@ def save_score():
     if not _rate_ok(f'{ip}:score', window=60, max_hits=5):
         return jsonify({'error': 'Demasiadas solicitudes'}), 429
 
-    # Consume the token — one session produces at most one score entry
-    del _sessions[token]
-
     conn = get_db()
-    conn.execute('INSERT INTO scores (player_name, score) VALUES (?, ?)', (name, score))
+    conn.execute('''
+        INSERT INTO scores (player_name, score) VALUES (?, ?)
+        ON CONFLICT(player_name) DO UPDATE
+            SET score = excluded.score,
+                created_at = CURRENT_TIMESTAMP
+            WHERE excluded.score > scores.score
+    ''', (name, score))
     conn.commit()
     conn.close()
     return jsonify({'success': True})

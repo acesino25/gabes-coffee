@@ -663,6 +663,7 @@ class Game {
     this.score = 0; this.lives = 3;
     this.shakeAmt = 0; this.spawnTimer = 0; this.prevLevel = 0;
     this.cupsServed = 0; this.nextLifeMilestone = 50; this.lifeCupPending = false;
+    this.gameEnding = false;
     await API.startGame(name);
     this.running = true;
     this.lastTime = performance.now();
@@ -811,7 +812,8 @@ class Game {
       }));
     }
     this.floats.push(new ScoreFloat(cup.x, cup.y - 50, '¡Se volcó!', '#C83C28'));
-    if (this.lives <= 0) {
+    if (this.lives <= 0 && !this.gameEnding) {
+      this.gameEnding = true;
       setTimeout(() => this.endGame(), 600);
     }
   }
@@ -1006,7 +1008,7 @@ function showScreen(name) {
 
 function showGameOver(score, name) {
   document.getElementById('final-score-value').textContent = score;
-  document.getElementById('rank-msg').textContent = 'Guardando puntuación...';
+  document.getElementById('rank-msg').textContent = 'Calculando posición...';
   showScreen('gameover');
   API.getScores().then(scores => {
     const rank = scores.findIndex(s => s.player_name === name && s.score === score);
